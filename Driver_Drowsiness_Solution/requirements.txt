@@ -1,0 +1,12 @@
+opencv-python
+mediapipe
+torch
+torchvision
+Flask
+Flask-SocketIO
+numpy
+scikit-learn
+matplotlib
+pygame
+tqdm
+scipy

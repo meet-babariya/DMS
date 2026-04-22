@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stay Sharp — Driver Drowsiness Monitor</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0a0e1a;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 24px;
+            overflow-x: hidden;
+        }
+
+        /* ── Header ─────────────────────────── */
+        .header {
+            text-align: center;
+            margin-bottom: 28px;
+        }
+        .header h1 {
+            font-size: 2.2rem;
+            font-weight: 900;
+            letter-spacing: -0.5px;
+            background: linear-gradient(135deg, #38bdf8, #818cf8, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header p {
+            font-size: 0.9rem;
+            color: #64748b;
+            margin-top: 6px;
+        }
+
+        /* ── Main Layout ────────────────────── */
+        .main {
+            display: flex;
+            gap: 24px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 1100px;
+            width: 100%;
+        }
+
+        /* ── Video Panel ────────────────────── */
+        .video-panel {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6);
+            border: 2px solid #1e293b;
+            transition: border-color 0.5s ease, box-shadow 0.5s ease;
+        }
+        .video-panel.alert-safe { border-color: #22c55e33; }
+        .video-panel.alert-warning { border-color: #f59e0b88; box-shadow: 0 8px 40px rgba(245, 158, 11, 0.15); }
+        .video-panel.alert-red {
+            border-color: #ef4444;
+            box-shadow: 0 0 60px rgba(239, 68, 68, 0.4);
+            animation: borderPulse 0.8s ease infinite alternate;
+        }
+        @keyframes borderPulse {
+            from { box-shadow: 0 0 30px rgba(239, 68, 68, 0.3); }
+            to   { box-shadow: 0 0 80px rgba(239, 68, 68, 0.6); }
+        }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        canvas { display: none; }
+
+        /* Status badge on video */
+        .status-badge {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            padding: 8px 18px;
+            border-radius: 8px;
+            font-weight: 800;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            backdrop-filter: blur(12px);
+            transition: all 0.3s ease;
+        }
+        .status-badge.safe { background: rgba(34, 197, 94, 0.75); color: #fff; }
+        .status-badge.warning { background: rgba(245, 158, 11, 0.85); color: #1a1a1a; animation: pulseWarn 1s infinite alternate; }
+        .status-badge.red { background: rgba(239, 68, 68, 0.95); color: #fff; animation: pulseRed 0.5s infinite alternate; font-size: 1.3rem; }
+        @keyframes pulseWarn { from { transform: scale(1); } to { transform: scale(1.03); } }
+        @keyframes pulseRed { from { transform: scale(1); box-shadow: 0 0 10px #ef4444; } to { transform: scale(1.08); box-shadow: 0 0 30px #ef4444; } }
+
+        /* Timer on video */
+        .timer-overlay {
+            position: absolute;
+            bottom: 16px;
+            left: 16px;
+            right: 16px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 16px;
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(10px);
+            border-radius: 10px;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .timer-overlay.visible { opacity: 1; }
+        .timer-bar-bg {
+            flex: 1;
+            height: 6px;
+            border-radius: 3px;
+            background: #334155;
+            overflow: hidden;
+        }
+        .timer-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.15s linear, background 0.3s ease;
+            width: 0%;
+            background: #f59e0b;
+        }
+        .timer-bar-fill.critical { background: #ef4444; }
+        .timer-text {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #f8fafc;
+            min-width: 55px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ── Side Panel ─────────────────────── */
+        .side-panel {
+            width: 300px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .card {
+            background: #111827;
+            border: 1px solid #1e293b;
+            border-radius: 14px;
+            padding: 20px;
+        }
+        .card-title {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: #64748b;
+            font-weight: 700;
+            margin-bottom: 14px;
+        }
+
+        /* Alert Level Indicator */
+        .alert-indicator {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 1.1rem;
+            transition: all 0.4s ease;
+        }
+        .alert-indicator.safe { background: #22c55e18; color: #4ade80; }
+        .alert-indicator.warning { background: #f59e0b18; color: #fbbf24; }
+        .alert-indicator.red { background: #ef444422; color: #f87171; }
+        .alert-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            transition: background 0.3s ease;
+        }
+        .alert-dot.safe { background: #22c55e; }
+        .alert-dot.warning { background: #f59e0b; animation: dotPulse 1s infinite; }
+        .alert-dot.red { background: #ef4444; animation: dotPulse 0.4s infinite; }
+        @keyframes dotPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+        /* EAR Value Display */
+        .ear-display {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+        .ear-value {
+            font-size: 2rem;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            color: #f8fafc;
+        }
+        .ear-label {
+            font-size: 0.8rem;
+            color: #64748b;
+        }
+
+        /* Threshold Control */
+        .threshold-control {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .threshold-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .threshold-input {
+            flex: 1;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 3px;
+            background: #334155;
+            outline: none;
+        }
+        .threshold-input::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #818cf8;
+            cursor: pointer;
+            box-shadow: 0 0 8px rgba(129, 140, 248, 0.5);
+            transition: box-shadow 0.2s ease;
+        }
+        .threshold-input::-webkit-slider-thumb:hover {
+            box-shadow: 0 0 16px rgba(129, 140, 248, 0.8);
+        }
+        .threshold-value {
+            font-weight: 800;
+            font-size: 1.1rem;
+            color: #818cf8;
+            min-width: 35px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .threshold-unit {
+            font-size: 0.75rem;
+            color: #64748b;
+        }
+
+        /* Volume Control */
+        .volume-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 6px;
+        }
+        .volume-icon {
+            font-size: 1.1rem;
+        }
+        .volume-input {
+            flex: 1;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 5px;
+            border-radius: 3px;
+            background: #334155;
+            outline: none;
+        }
+        .volume-input::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+        }
+        .volume-value {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #38bdf8;
+            min-width: 35px;
+            text-align: right;
+        }
+
+        /* Buttons */
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 10px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            letter-spacing: 0.5px;
+            transition: all 0.2s ease;
+        }
+        .btn-start {
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            color: #fff;
+        }
+        .btn-start:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(34, 197, 94, 0.4); }
+        .btn-stop {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            color: #fff;
+        }
+        .btn-stop:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(239, 68, 68, 0.4); }
+        .btn-dismiss {
+            background: #1e293b;
+            color: #94a3b8;
+            border: 1px solid #334155;
+        }
+        .btn-dismiss:hover { background: #334155; color: #f8fafc; }
+        .btn-dismiss.active {
+            background: #7c3aed;
+            color: #fff;
+            border-color: #7c3aed;
+            animation: pulseWarn 0.6s infinite alternate;
+        }
+
+        .hidden { display: none; }
+
+        /* ── Full Screen Red Alert Overlay ─── */
+        .red-alert-overlay {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(ellipse at center, rgba(239, 68, 68, 0.12) 0%, transparent 70%);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            z-index: 99;
+        }
+        .red-alert-overlay.active {
+            opacity: 1;
+            animation: redFlash 1.5s ease infinite;
+        }
+        @keyframes redFlash {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+
+        /* ── Footer ─────────────────────────── */
+        .footer {
+            margin-top: 32px;
+            font-size: 0.75rem;
+            color: #334155;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Red alert screen flash -->
+    <div id="redAlertOverlay" class="red-alert-overlay"></div>
+
+    <div class="header">
+        <h1>🛡️ Stay Sharp</h1>
+        <p>Real-time Driver Drowsiness Monitoring System</p>
+    </div>
+
+    <div class="main">
+        <!-- Video Feed -->
+        <div id="videoPanel" class="video-panel">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas" width="640" height="480"></canvas>
+            <div id="statusBadge" class="status-badge safe">SYSTEM READY</div>
+            <div id="timerOverlay" class="timer-overlay">
+                <div class="timer-bar-bg">
+                    <div id="timerBarFill" class="timer-bar-fill"></div>
+                </div>
+                <span id="timerText" class="timer-text">0.0s</span>
+            </div>
+        </div>
+
+        <!-- Controls Panel -->
+        <div class="side-panel">
+            <!-- Alert Level -->
+            <div class="card">
+                <div class="card-title">Alert Status</div>
+                <div id="alertIndicator" class="alert-indicator safe">
+                    <div id="alertDot" class="alert-dot safe"></div>
+                    <span id="alertText">Safe</span>
+                </div>
+            </div>
+
+            <!-- EAR Value -->
+            <div class="card">
+                <div class="card-title">Eye Aspect Ratio</div>
+                <div class="ear-display">
+                    <span id="earValue" class="ear-value">—</span>
+                    <span class="ear-label">EAR (threshold: 0.25)</span>
+                </div>
+            </div>
+
+            <!-- CNN Model Prediction -->
+            <div class="card">
+                <div class="card-title">🧠 MobileNetV2 CNN</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <span style="font-size:0.8rem; color:#94a3b8;">CNN Prediction</span>
+                    <span id="cnnLabel" style="font-weight:800; font-size:0.95rem; color:#818cf8; text-transform:uppercase;">—</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <span style="font-size:0.8rem; color:#94a3b8;">Confidence</span>
+                    <span id="cnnConf" style="font-weight:700; font-size:0.9rem; color:#f8fafc; font-variant-numeric:tabular-nums;">—</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <span style="font-size:0.8rem; color:#94a3b8;">EAR Says</span>
+                    <span id="earLabel" style="font-weight:700; font-size:0.9rem; color:#f8fafc; text-transform:uppercase;">—</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px; border-top:1px solid #1e293b;">
+                    <span style="font-size:0.8rem; color:#94a3b8;">Final Decision</span>
+                    <span id="finalLabel" style="font-weight:900; font-size:1rem; text-transform:uppercase;">—</span>
+                </div>
+            </div>
+
+            <!-- Threshold Config -->
+            <div class="card">
+                <div class="card-title">⏱ Alert Threshold</div>
+                <div class="threshold-control">
+                    <div class="threshold-row">
+                        <input type="range" id="thresholdSlider" class="threshold-input" min="1" max="15" step="0.5" value="3">
+                        <span id="thresholdValue" class="threshold-value">3.0</span>
+                        <span class="threshold-unit">sec</span>
+                    </div>
+                </div>
+                <div class="volume-row">
+                    <span class="volume-icon">🔊</span>
+                    <input type="range" id="volumeSlider" class="volume-input" min="0" max="100" step="5" value="100">
+                    <span id="volumeValue" class="volume-value">100%</span>
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <button id="startBtn" class="btn btn-start">▶ Start Monitoring</button>
+            <button id="stopBtn" class="btn btn-stop hidden">■ Stop Monitoring</button>
+            <button id="dismissBtn" class="btn btn-dismiss hidden">🔕 Dismiss Alarm</button>
+        </div>
+    </div>
+
+    <div class="footer">Stay Sharp © 2026 — Drive safe. Stay alert.</div>
+
+    <script>
+        // ── Elements ──────────────────────────
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const statusBadge = document.getElementById('statusBadge');
+        const videoPanel = document.getElementById('videoPanel');
+        const timerOverlay = document.getElementById('timerOverlay');
+        const timerBarFill = document.getElementById('timerBarFill');
+        const timerText = document.getElementById('timerText');
+        const alertIndicator = document.getElementById('alertIndicator');
+        const alertDot = document.getElementById('alertDot');
+        const alertText = document.getElementById('alertText');
+        const earValue = document.getElementById('earValue');
+        const thresholdSlider = document.getElementById('thresholdSlider');
+        const thresholdValue = document.getElementById('thresholdValue');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeValue = document.getElementById('volumeValue');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const dismissBtn = document.getElementById('dismissBtn');
+        const redAlertOverlay = document.getElementById('redAlertOverlay');
+
+        const socket = io();
+        let monitoring = false;
+        let stream = null;
+        let currentAlarmActive = false;
+
+        // ── Camera ────────────────────────────
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                monitoring = true;
+                startBtn.classList.add('hidden');
+                stopBtn.classList.remove('hidden');
+                statusBadge.textContent = 'MONITORING';
+                statusBadge.className = 'status-badge safe';
+                sendFrameLoop();
+            } catch (err) {
+                console.error("Camera error:", err);
+                alert("Cannot access the camera. Please allow camera permissions.");
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            monitoring = false;
+            startBtn.classList.remove('hidden');
+            stopBtn.classList.add('hidden');
+            dismissBtn.classList.add('hidden');
+            resetUI();
+        }
+
+        function resetUI() {
+            statusBadge.textContent = 'SYSTEM READY';
+            statusBadge.className = 'status-badge safe';
+            videoPanel.className = 'video-panel';
+            timerOverlay.classList.remove('visible');
+            alertIndicator.className = 'alert-indicator safe';
+            alertDot.className = 'alert-dot safe';
+            alertText.textContent = 'Safe';
+            earValue.textContent = '—';
+            redAlertOverlay.classList.remove('active');
+            currentAlarmActive = false;
+        }
+
+        // ── Frame Sending ─────────────────────
+        function sendFrameLoop() {
+            if (!monitoring) return;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataURL = canvas.toDataURL('image/jpeg', 0.5);
+            socket.emit('frame', dataURL);
+            setTimeout(sendFrameLoop, 100); // ~10 FPS
+        }
+
+        // ── Prediction Handler ────────────────
+        socket.on('prediction', (data) => {
+            if (!monitoring) return;
+
+            // Update EAR
+            earValue.textContent = data.ear > 0 ? data.ear.toFixed(3) : '—';
+
+            // Update CNN card
+            const cnnLabelEl = document.getElementById('cnnLabel');
+            const cnnConfEl = document.getElementById('cnnConf');
+            const earLabelEl = document.getElementById('earLabel');
+            const finalLabelEl = document.getElementById('finalLabel');
+
+            cnnLabelEl.textContent = data.cnn_label || '—';
+            cnnLabelEl.style.color = data.cnn_label === 'drowsy' ? '#f87171' : data.cnn_label === 'awake' ? '#4ade80' : '#818cf8';
+
+            cnnConfEl.textContent = data.cnn_conf > 0 ? (data.cnn_conf * 100).toFixed(1) + '%' : '—';
+
+            earLabelEl.textContent = data.ear_label || '—';
+            earLabelEl.style.color = data.ear_label === 'drowsy' ? '#f87171' : '#4ade80';
+
+            finalLabelEl.textContent = data.label;
+            finalLabelEl.style.color = data.label === 'drowsy' ? '#f87171' : '#4ade80';
+
+            const level = data.alert_level; // "safe", "warning", "red"
+            const threshold = data.threshold;
+            const drowsyDur = data.drowsy_duration;
+            const timeRemaining = data.time_remaining;
+            currentAlarmActive = data.alarm_active;
+
+            // -- Status Badge --
+            if (level === 'red') {
+                statusBadge.textContent = '🚨 WAKE UP!';
+                statusBadge.className = 'status-badge red';
+            } else if (level === 'warning') {
+                statusBadge.textContent = '⚠️ DROWSY';
+                statusBadge.className = 'status-badge warning';
+            } else {
+                statusBadge.textContent = '✓ AWAKE';
+                statusBadge.className = 'status-badge safe';
+            }
+
+            // -- Video Panel Border --
+            videoPanel.className = 'video-panel alert-' + level;
+
+            // -- Alert Indicator --
+            alertIndicator.className = 'alert-indicator ' + level;
+            alertDot.className = 'alert-dot ' + level;
+            if (level === 'red') {
+                alertText.textContent = 'RED ALERT — ALARM ON';
+            } else if (level === 'warning') {
+                alertText.textContent = `Warning (${timeRemaining}s left)`;
+            } else {
+                alertText.textContent = 'Safe';
+            }
+
+            // -- Timer Bar --
+            if (level === 'warning' || level === 'red') {
+                timerOverlay.classList.add('visible');
+                const pct = Math.min(100, (drowsyDur / threshold) * 100);
+                timerBarFill.style.width = pct + '%';
+                timerBarFill.className = pct >= 80 ? 'timer-bar-fill critical' : 'timer-bar-fill';
+                timerText.textContent = drowsyDur.toFixed(1) + 's';
+            } else {
+                timerOverlay.classList.remove('visible');
+                timerBarFill.style.width = '0%';
+            }
+
+            // -- Red Alert Screen Flash --
+            if (level === 'red') {
+                redAlertOverlay.classList.add('active');
+            } else {
+                redAlertOverlay.classList.remove('active');
+            }
+
+            // -- Dismiss button --
+            if (currentAlarmActive) {
+                dismissBtn.classList.remove('hidden');
+                dismissBtn.classList.add('active');
+            } else {
+                dismissBtn.classList.add('hidden');
+                dismissBtn.classList.remove('active');
+            }
+        });
+
+        // ── Threshold Slider ──────────────────
+        thresholdSlider.addEventListener('input', (e) => {
+            thresholdValue.textContent = parseFloat(e.target.value).toFixed(1);
+        });
+
+        thresholdSlider.addEventListener('change', async (e) => {
+            const seconds = parseFloat(e.target.value);
+            try {
+                await fetch('/api/alert/threshold', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ seconds })
+                });
+                console.log(`Threshold set to ${seconds}s`);
+            } catch (err) {
+                console.error('Failed to update threshold:', err);
+            }
+        });
+
+        // ── Volume Slider ─────────────────────
+        volumeSlider.addEventListener('input', (e) => {
+            volumeValue.textContent = e.target.value + '%';
+        });
+
+        volumeSlider.addEventListener('change', async (e) => {
+            const volume = parseInt(e.target.value) / 100;
+            try {
+                await fetch('/api/alert/volume', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ volume })
+                });
+            } catch (err) {
+                console.error('Failed to update volume:', err);
+            }
+        });
+
+        // ── Dismiss Button ────────────────────
+        dismissBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/api/alert/dismiss', { method: 'POST' });
+                dismissBtn.classList.add('hidden');
+                dismissBtn.classList.remove('active');
+            } catch (err) {
+                console.error('Failed to dismiss alarm:', err);
+            }
+        });
+
+        // ── Button Events ─────────────────────
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+    </script>
+</body>
+</html>

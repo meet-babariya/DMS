@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0a0e1a">
+    <title>Stay Sharp — Mobile DMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html, body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: #0a0e1a;
+            color: #e2e8f0;
+            height: 100%;
+            overflow: hidden;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .app {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;
+        }
+
+        /* ── Video Area ─────────────────────── */
+        .video-section {
+            position: relative;
+            flex: 1;
+            background: #000;
+            overflow: hidden;
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror for selfie cam */
+        }
+
+        /* Status Badge */
+        .status-badge {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            padding: 8px 16px;
+            border-radius: 10px;
+            font-weight: 800;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            transition: all 0.3s ease;
+            z-index: 10;
+        }
+        .status-badge.safe { background: rgba(34, 197, 94, 0.8); color: #fff; }
+        .status-badge.warning { background: rgba(245, 158, 11, 0.9); color: #1a1a1a; }
+        .status-badge.red { background: rgba(239, 68, 68, 0.95); color: #fff; animation: pulseRed 0.5s infinite alternate; font-size: 1.1rem; }
+
+        @keyframes pulseRed {
+            from { transform: scale(1); box-shadow: 0 0 10px #ef4444; }
+            to { transform: scale(1.06); box-shadow: 0 0 35px #ef4444; }
+        }
+
+        /* EAR Badge */
+        .ear-badge {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            padding: 6px 12px;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            font-size: 0.75rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: #94a3b8;
+            z-index: 10;
+        }
+        .ear-badge span { color: #f8fafc; font-size: 0.95rem; }
+
+        /* Timer Bar at bottom of video */
+        .timer-bar-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 6px;
+            background: rgba(0,0,0,0.4);
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .timer-bar-container.visible { opacity: 1; }
+        .timer-bar {
+            height: 100%;
+            width: 0%;
+            transition: width 0.15s linear, background 0.3s ease;
+            background: #f59e0b;
+            border-radius: 0 3px 3px 0;
+        }
+        .timer-bar.critical { background: #ef4444; }
+
+        /* Red Flash Overlay */
+        .red-flash {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(ellipse at center, rgba(239, 68, 68, 0.25) 0%, rgba(239, 68, 68, 0.05) 70%);
+            pointer-events: none;
+            opacity: 0;
+            z-index: 5;
+            transition: opacity 0.3s ease;
+        }
+        .red-flash.active {
+            opacity: 1;
+            animation: flashPulse 0.8s ease infinite alternate;
+        }
+        @keyframes flashPulse {
+            from { opacity: 0.6; }
+            to { opacity: 1; }
+        }
+
+        /* Drowsy Timer Text */
+        .drowsy-timer {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 6px 16px;
+            border-radius: 20px;
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #fbbf24;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            font-variant-numeric: tabular-nums;
+        }
+        .drowsy-timer.visible { opacity: 1; }
+        .drowsy-timer.red { color: #f87171; }
+
+        /* ── Controls Panel ─────────────────── */
+        .controls-panel {
+            background: #111827;
+            border-top: 1px solid #1e293b;
+            padding: 14px 16px;
+            padding-bottom: max(14px, env(safe-area-inset-bottom));
+        }
+
+        .controls-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .controls-row:last-child { margin-bottom: 0; }
+
+        .control-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #64748b;
+            font-weight: 700;
+            min-width: 70px;
+        }
+
+        .control-slider {
+            flex: 1;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 3px;
+            background: #334155;
+            outline: none;
+        }
+        .control-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 6px rgba(0,0,0,0.4);
+        }
+        .control-slider.threshold-slider::-webkit-slider-thumb { background: #818cf8; }
+        .control-slider.volume-slider::-webkit-slider-thumb { background: #38bdf8; }
+
+        .control-value {
+            font-weight: 800;
+            font-size: 0.9rem;
+            min-width: 42px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .threshold-val { color: #818cf8; }
+        .volume-val { color: #38bdf8; }
+
+        /* Buttons Row */
+        .btn-row {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            flex: 1;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 800;
+            font-size: 0.9rem;
+            cursor: pointer;
+            letter-spacing: 0.5px;
+            transition: all 0.15s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-start { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; }
+        .btn-stop { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; }
+        .btn-dismiss {
+            background: #7c3aed;
+            color: #fff;
+            flex: 0.5;
+        }
+        .hidden { display: none !important; }
+
+        /* Loading State */
+        .loading-overlay {
+            position: absolute;
+            inset: 0;
+            background: #0a0e1a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            transition: opacity 0.5s ease;
+        }
+        .loading-overlay.fade-out { opacity: 0; pointer-events: none; }
+        .loading-spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid #1e293b;
+            border-top: 4px solid #818cf8;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-bottom: 16px;
+        }
+        @spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .loading-text { font-size: 0.85rem; color: #64748b; font-weight: 600; }
+
+        /* Keep Screen Awake indicator */
+        .awake-lock {
+            position: absolute;
+            bottom: 16px;
+            right: 12px;
+            font-size: 0.65rem;
+            color: #334155;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- Video Section -->
+        <div class="video-section">
+            <video id="video" autoplay playsinline muted></video>
+            <div id="statusBadge" class="status-badge safe">READY</div>
+            <div id="earBadge" class="ear-badge">EAR: <span id="earValue">—</span></div>
+            <div id="drowsyTimer" class="drowsy-timer">0.0s / 3.0s</div>
+            <div id="redFlash" class="red-flash"></div>
+            <div class="timer-bar-container" id="timerBarContainer">
+                <div class="timer-bar" id="timerBar"></div>
+            </div>
+            <div id="awakeLock" class="awake-lock hidden">🔒 Screen locked on</div>
+
+            <!-- Loading -->
+            <div id="loadingOverlay" class="loading-overlay">
+                <div class="loading-spinner"></div>
+                <div class="loading-text">Loading MediaPipe AI...</div>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls-panel">
+            <div class="controls-row">
+                <span class="control-label">⏱ Threshold</span>
+                <input type="range" id="thresholdSlider" class="control-slider threshold-slider" min="1" max="15" step="0.5" value="3">
+                <span id="thresholdVal" class="control-value threshold-val">3.0s</span>
+            </div>
+            <div class="controls-row">
+                <span class="control-label">🔊 Volume</span>
+                <input type="range" id="volumeSlider" class="control-slider volume-slider" min="0" max="100" step="5" value="100">
+                <span id="volumeVal" class="control-value volume-val">100%</span>
+            </div>
+            <div class="btn-row controls-row">
+                <button id="startBtn" class="btn btn-start">▶ START</button>
+                <button id="stopBtn" class="btn btn-stop hidden">■ STOP</button>
+                <button id="dismissBtn" class="btn btn-dismiss hidden">🔕</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MediaPipe Vision via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs" type="module"></script>
+
+    <script type="module">
+        import { FaceLandmarker, FilesetResolver } from 
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
+
+        // ── DOM Elements ──────────────────────
+        const video = document.getElementById('video');
+        const statusBadge = document.getElementById('statusBadge');
+        const earBadge = document.getElementById('earBadge');
+        const earValueEl = document.getElementById('earValue');
+        const drowsyTimer = document.getElementById('drowsyTimer');
+        const redFlash = document.getElementById('redFlash');
+        const timerBarContainer = document.getElementById('timerBarContainer');
+        const timerBar = document.getElementById('timerBar');
+        const thresholdSlider = document.getElementById('thresholdSlider');
+        const thresholdVal = document.getElementById('thresholdVal');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeVal = document.getElementById('volumeVal');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const dismissBtn = document.getElementById('dismissBtn');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const awakeLockEl = document.getElementById('awakeLock');
+
+        // ── State ─────────────────────────────
+        let faceLandmarker = null;
+        let monitoring = false;
+        let stream = null;
+        let animFrameId = null;
+
+        let thresholdSec = 3.0;
+        let volumeLevel = 1.0;
+        let drowsyStartTime = null;
+        let alarmActive = false;
+
+        // ── Audio: Generate alarm tone using Web Audio API ──
+        let audioCtx = null;
+        let alarmOscillator = null;
+        let alarmGain = null;
+        let sirenInterval = null;
+
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+
+        function startAlarm() {
+            if (alarmActive) return;
+            alarmActive = true;
+
+            initAudio();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            // Create oscillator for siren
+            alarmOscillator = audioCtx.createOscillator();
+            alarmGain = audioCtx.createGain();
+
+            alarmOscillator.type = 'square';
+            alarmOscillator.frequency.setValueAtTime(880, audioCtx.currentTime);
+            alarmGain.gain.setValueAtTime(volumeLevel * 0.5, audioCtx.currentTime);
+
+            alarmOscillator.connect(alarmGain);
+            alarmGain.connect(audioCtx.destination);
+            alarmOscillator.start();
+
+            // Siren effect — alternate between two frequencies
+            let high = true;
+            sirenInterval = setInterval(() => {
+                if (alarmOscillator) {
+                    alarmOscillator.frequency.setValueAtTime(
+                        high ? 660 : 880, audioCtx.currentTime
+                    );
+                    high = !high;
+                }
+            }, 250);
+        }
+
+        function stopAlarm() {
+            if (!alarmActive) return;
+            alarmActive = false;
+
+            if (sirenInterval) { clearInterval(sirenInterval); sirenInterval = null; }
+            if (alarmOscillator) {
+                try { alarmOscillator.stop(); } catch(e) {}
+                alarmOscillator.disconnect();
+                alarmOscillator = null;
+            }
+            if (alarmGain) {
+                alarmGain.disconnect();
+                alarmGain = null;
+            }
+        }
+
+        function updateAlarmVolume() {
+            if (alarmGain) {
+                alarmGain.gain.setValueAtTime(volumeLevel * 0.5, audioCtx.currentTime);
+            }
+        }
+
+        // ── EAR Calculation ───────────────────
+        const EAR_THRESHOLD = 0.25;
+
+        // MediaPipe landmark indices for eyes
+        const LEFT_EYE = [33, 160, 158, 133, 153, 144];
+        const RIGHT_EYE = [362, 385, 387, 263, 373, 380];
+
+        function dist(a, b) {
+            return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+        }
+
+        function calculateEAR(landmarks, indices) {
+            const pts = indices.map(i => landmarks[i]);
+            const A = dist(pts[1], pts[5]);
+            const B = dist(pts[2], pts[4]);
+            const C = dist(pts[0], pts[3]);
+            if (C === 0) return 0;
+            return (A + B) / (2.0 * C);
+        }
+
+        // ── Initialize MediaPipe ──────────────
+        async function initMediaPipe() {
+            try {
+                const vision = await FilesetResolver.forVisionTasks(
+                    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm"
+                );
+
+                faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+                    baseOptions: {
+                        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+                        delegate: "GPU"
+                    },
+                    runningMode: "VIDEO",
+                    numFaces: 1,
+                    minFaceDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5,
+                });
+
+                console.log("MediaPipe Face Landmarker loaded!");
+                loadingOverlay.classList.add('fade-out');
+                setTimeout(() => loadingOverlay.style.display = 'none', 600);
+            } catch (err) {
+                console.error("Failed to load MediaPipe:", err);
+                loadingOverlay.querySelector('.loading-text').textContent = 
+                    'Failed to load AI. Check internet connection.';
+            }
+        }
+
+        // ── Screen Wake Lock (keep screen on) ──
+        let wakeLock = null;
+
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    awakeLockEl.classList.remove('hidden');
+                    console.log("Screen wake lock acquired");
+                }
+            } catch (e) {
+                console.log("Wake lock not available:", e);
+            }
+        }
+
+        async function releaseWakeLock() {
+            if (wakeLock) {
+                await wakeLock.release();
+                wakeLock = null;
+                awakeLockEl.classList.add('hidden');
+            }
+        }
+
+        // ── Camera ────────────────────────────
+        async function startCamera() {
+            try {
+                // Initialize audio context on user gesture (required by browsers)
+                initAudio();
+
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'user',  // Front camera (selfie = faces driver)
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    },
+                    audio: false
+                });
+
+                video.srcObject = stream;
+                await video.play();
+
+                monitoring = true;
+                startBtn.classList.add('hidden');
+                stopBtn.classList.remove('hidden');
+
+                // Keep screen on while monitoring
+                await requestWakeLock();
+
+                // Start detection loop
+                detectLoop();
+            } catch (err) {
+                console.error("Camera error:", err);
+                alert("Cannot access camera. Please allow camera permission and try again.");
+            }
+        }
+
+        function stopCamera() {
+            monitoring = false;
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+            stopAlarm();
+            releaseWakeLock();
+
+            drowsyStartTime = null;
+            startBtn.classList.remove('hidden');
+            stopBtn.classList.add('hidden');
+            dismissBtn.classList.add('hidden');
+
+            resetUI();
+        }
+
+        function resetUI() {
+            statusBadge.textContent = 'READY';
+            statusBadge.className = 'status-badge safe';
+            earValueEl.textContent = '—';
+            drowsyTimer.classList.remove('visible');
+            drowsyTimer.classList.remove('red');
+            timerBarContainer.classList.remove('visible');
+            timerBar.style.width = '0%';
+            redFlash.classList.remove('active');
+        }
+
+        // ── Detection Loop ────────────────────
+        let lastVideoTime = -1;
+
+        function detectLoop() {
+            if (!monitoring || !faceLandmarker) return;
+
+            const now = performance.now();
+
+            if (video.currentTime !== lastVideoTime) {
+                lastVideoTime = video.currentTime;
+
+                const results = faceLandmarker.detectForVideo(video, now);
+                processResults(results);
+            }
+
+            animFrameId = requestAnimationFrame(detectLoop);
+        }
+
+        function processResults(results) {
+            let label = "awake";
+            let ear = 0;
+
+            if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+                const landmarks = results.faceLandmarks[0];
+
+                const leftEAR = calculateEAR(landmarks, LEFT_EYE);
+                const rightEAR = calculateEAR(landmarks, RIGHT_EYE);
+                ear = (leftEAR + rightEAR) / 2.0;
+
+                label = ear < EAR_THRESHOLD ? "drowsy" : "awake";
+            }
+
+            // Update EAR display
+            earValueEl.textContent = ear > 0 ? ear.toFixed(3) : '—';
+
+            // ── Time-based alert logic ──────────
+            const currentTime = Date.now();
+
+            if (label === "drowsy") {
+                if (drowsyStartTime === null) {
+                    drowsyStartTime = currentTime;
+                }
+
+                const elapsed = (currentTime - drowsyStartTime) / 1000;
+                const remaining = Math.max(0, thresholdSec - elapsed);
+                const pct = Math.min(100, (elapsed / thresholdSec) * 100);
+
+                // Update timer display
+                drowsyTimer.textContent = `${elapsed.toFixed(1)}s / ${thresholdSec.toFixed(1)}s`;
+                drowsyTimer.classList.add('visible');
+                timerBarContainer.classList.add('visible');
+                timerBar.style.width = pct + '%';
+
+                if (elapsed >= thresholdSec) {
+                    // 🔴 RED ALERT
+                    statusBadge.textContent = '🚨 WAKE UP!';
+                    statusBadge.className = 'status-badge red';
+                    timerBar.className = 'timer-bar critical';
+                    drowsyTimer.classList.add('red');
+                    redFlash.classList.add('active');
+                    dismissBtn.classList.remove('hidden');
+                    startAlarm();
+                } else {
+                    // 🟡 WARNING
+                    statusBadge.textContent = `⚠️ ${remaining.toFixed(1)}s`;
+                    statusBadge.className = 'status-badge warning';
+                    timerBar.className = 'timer-bar';
+                    drowsyTimer.classList.remove('red');
+                    redFlash.classList.remove('active');
+                }
+            } else {
+                // 🟢 SAFE
+                drowsyStartTime = null;
+                stopAlarm();
+
+                statusBadge.textContent = '✓ AWAKE';
+                statusBadge.className = 'status-badge safe';
+                drowsyTimer.classList.remove('visible');
+                drowsyTimer.classList.remove('red');
+                timerBarContainer.classList.remove('visible');
+                timerBar.style.width = '0%';
+                timerBar.className = 'timer-bar';
+                redFlash.classList.remove('active');
+                dismissBtn.classList.add('hidden');
+            }
+        }
+
+        // ── Controls ──────────────────────────
+        thresholdSlider.addEventListener('input', (e) => {
+            thresholdSec = parseFloat(e.target.value);
+            thresholdVal.textContent = thresholdSec.toFixed(1) + 's';
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            volumeLevel = parseInt(e.target.value) / 100;
+            volumeVal.textContent = e.target.value + '%';
+            updateAlarmVolume();
+        });
+
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+        dismissBtn.addEventListener('click', () => {
+            stopAlarm();
+            drowsyStartTime = null;
+            dismissBtn.classList.add('hidden');
+            redFlash.classList.remove('active');
+        });
+
+        // Re-acquire wake lock if page becomes visible again
+        document.addEventListener('visibilitychange', async () => {
+            if (document.visibilityState === 'visible' && monitoring) {
+                await requestWakeLock();
+            }
+        });
+
+        // ── Init ──────────────────────────────
+        initMediaPipe();
+    </script>
+</body>
+</html>
