@@ -11,9 +11,9 @@ from torchvision import transforms
 from torchvision.models import mobilenet_v2
 from flask import Flask, render_template, request, jsonify
 from flask_socketio import SocketIO, emit
-from step5_alert import Alerter
+from desktop_alert_system import Alerter
 
-app = Flask(__name__, template_folder='frontend', static_folder='frontend')
+app = Flask(__name__, template_folder='frontend_assets', static_folder='frontend_assets')
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 landmarker = None
@@ -107,7 +107,7 @@ def crop_face(img, landmarks):
     return face_crop
 
 
-def init_system(threshold_seconds=3.0, model_path='./model/drowsiness_model.pth'):
+def init_system(threshold_seconds=3.0, model_path='./saved_models/drowsiness_model.pth'):
     global landmarker, alerter
 
     # Initialize MediaPipe Face Landmarker (same as step1)
@@ -151,7 +151,7 @@ def index():
 @app.route('/mobile')
 def mobile():
     """Serve the standalone mobile DMS page for testing."""
-    mobile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mobile_dms.html')
+    mobile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mobile_interface.html')
     with open(mobile_path, 'r', encoding='utf-8') as f:
         return f.read()
 
@@ -294,7 +294,7 @@ if __name__ == '__main__':
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--threshold", type=float, default=3.0,
                         help="Seconds of drowsiness before alarm triggers (default: 3)")
-    parser.add_argument("--model", type=str, default="./model/drowsiness_model.pth",
+    parser.add_argument("--model", type=str, default="./saved_models/drowsiness_model.pth",
                         help="Path to trained MobileNetV2 model")
     args = parser.parse_args()
 
